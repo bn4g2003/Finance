@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, getDocs } from "firebase/firestore";
 import { ActivityLog } from "@/types/finance";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+
+const ITEMS_PER_PAGE = 20;
 
 export default function LogsPage() {
     const [logs, setLogs] = useState<ActivityLog[]>([]);
@@ -13,6 +16,9 @@ export default function LogsPage() {
     const [filterAction, setFilterAction] = useState("");
     const [filterUser, setFilterUser] = useState("");
     const [filterDate, setFilterDate] = useState("");
+    
+    // Pagination
+    const [currentPage, setCurrentPage] = useState(1);
 
     const fetchLogs = async () => {
         setLoading(true);
@@ -38,15 +44,29 @@ export default function LogsPage() {
     }, []);
 
     // Filter Logic
-    const filteredLogs = logs.filter(log => {
-        if (filterAction && log.action !== filterAction) return false;
-        if (filterUser && !log.userName.toLowerCase().includes(filterUser.toLowerCase())) return false;
-        if (filterDate) {
-            const logDate = new Date(log.timestamp).toISOString().split('T')[0];
-            if (logDate !== filterDate) return false;
-        }
-        return true;
-    });
+    const filteredLogs = useMemo(() => {
+        return logs.filter(log => {
+            if (filterAction && log.action !== filterAction) return false;
+            if (filterUser && !log.userName.toLowerCase().includes(filterUser.toLowerCase())) return false;
+            if (filterDate) {
+                const logDate = new Date(log.timestamp).toISOString().split('T')[0];
+                if (logDate !== filterDate) return false;
+            }
+            return true;
+        });
+    }, [logs, filterAction, filterUser, filterDate]);
+
+    // Pagination
+    const totalPages = Math.ceil(filteredLogs.length / ITEMS_PER_PAGE);
+    const paginatedLogs = useMemo(() => {
+        const start = (currentPage - 1) * ITEMS_PER_PAGE;
+        return filteredLogs.slice(start, start + ITEMS_PER_PAGE);
+    }, [filteredLogs, currentPage]);
+
+    // Reset page when filter changes
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [filterAction, filterUser, filterDate]);
 
     // Unique Users for Dropdown
     const users = Array.from(new Set(logs.map(l => l.userName))).filter(Boolean).sort();
@@ -118,14 +138,14 @@ export default function LogsPage() {
                         <tbody className="divide-y divide-white/5">
                             {loading ? (
                                 <tr>
-                                    <td colSpan={6} className="p-8 text-center text-[var(--muted)]">Đang tải nhật ký...</td>
+                                    <td colSpan={7} className="p-8 text-center text-[var(--muted)]">Đang tải nhật ký...</td>
                                 </tr>
-                            ) : filteredLogs.length === 0 ? (
+                            ) : paginatedLogs.length === 0 ? (
                                 <tr>
-                                    <td colSpan={6} className="p-8 text-center text-[var(--muted)]">Không tìm thấy hoạt động nào.</td>
+                                    <td colSpan={7} className="p-8 text-center text-[var(--muted)]">Không tìm thấy hoạt động nào.</td>
                                 </tr>
                             ) : (
-                                filteredLogs.slice(0, 100).map(log => (
+                                paginatedLogs.map(log => (
                                     <tr key={log.id} className="hover:bg-white/5 transition-colors">
                                         <td className="p-4 text-sm text-[var(--muted)] whitespace-nowrap">
                                             {new Date(log.timestamp).toLocaleString("vi-VN")}
@@ -160,9 +180,53 @@ export default function LogsPage() {
                         </tbody>
                     </table>
                 </div>
-                {filteredLogs.length > 100 && (
-                    <div className="p-4 text-center text-xs text-[var(--muted)]">
-                        Đang hiển thị 100 giao dịch mới nhất (Tổng: {filteredLogs.length})
+                {/* Pagination */}
+                {totalPages > 1 && (
+                    <div className="flex items-center justify-between p-4 border-t border-white/10">
+                        <div className="text-sm text-[var(--muted)]">
+                            Hiển thị {(currentPage - 1) * ITEMS_PER_PAGE + 1} - {Math.min(currentPage * ITEMS_PER_PAGE, filteredLogs.length)} / {filteredLogs.length} bản ghi
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                disabled={currentPage === 1}
+                                className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <ChevronLeft size={18} />
+                            </button>
+                            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                                let pageNum;
+                                if (totalPages <= 5) {
+                                    pageNum = i + 1;
+                                } else if (currentPage <= 3) {
+                                    pageNum = i + 1;
+                                } else if (currentPage >= totalPages - 2) {
+                                    pageNum = totalPages - 4 + i;
+                                } else {
+                                    pageNum = currentPage - 2 + i;
+                                }
+                                return (
+                                    <button
+                                        key={pageNum}
+                                        onClick={() => setCurrentPage(pageNum)}
+                                        className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors ${
+                                            currentPage === pageNum 
+                                                ? "bg-blue-500 text-white" 
+                                                : "hover:bg-white/5 text-[var(--muted)]"
+                                        }`}
+                                    >
+                                        {pageNum}
+                                    </button>
+                                );
+                            })}
+                            <button
+                                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                disabled={currentPage === totalPages}
+                                className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <ChevronRight size={18} />
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>

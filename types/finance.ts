@@ -62,6 +62,8 @@ export interface Project {
     name: string;
     description?: string;
     status: "ACTIVE" | "COMPLETED" | "PAUSED";
+    budget?: number; // Added: Project budget
+    currency?: Currency; // Added: Budget currency
     totalRevenue: number;
     totalExpense: number;
     memberIds?: string[]; // Added: List of User UIDs

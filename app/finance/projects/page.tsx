@@ -1,26 +1,51 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { getProjects, createProject, getTransactions, deleteProject } from "@/lib/finance";
-import { getUsers } from "@/lib/users"; // potentially unused if I remove it all, but checking if other things use it. Actually, I'll remove the import if I remove the usage.
-
-import { Project, Transaction } from "@/types/finance";
-import { UserProfile } from "@/types/user";
-import Link from "next/link";
+import { Project } from "@/types/finance";
 import { useRouter } from "next/navigation";
-import { Users, Trash2 } from "lucide-react";
+import { Users, Trash2, Search, ChevronLeft, ChevronRight } from "lucide-react";
+
+const ITEMS_PER_PAGE = 10;
 
 export default function ProjectsPage() {
     const [projects, setProjects] = useState<Project[]>([]);
     const router = useRouter();
-    // users state removed
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [loading, setLoading] = useState(true);
+
+    // Filters & Pagination
+    const [searchTerm, setSearchTerm] = useState("");
+    const [filterStatus, setFilterStatus] = useState<string>("ALL");
+    const [currentPage, setCurrentPage] = useState(1);
 
     // Form
     const [name, setName] = useState("");
     const [desc, setDesc] = useState("");
     const [status, setStatus] = useState<Project["status"]>("ACTIVE");
+    const [budget, setBudget] = useState("");
+    const [currency, setCurrency] = useState<"USD" | "VND" | "KHR">("USD");
+
+    // Filtered & Paginated data
+    const filteredProjects = useMemo(() => {
+        return projects.filter(p => {
+            const matchSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                               (p.description || "").toLowerCase().includes(searchTerm.toLowerCase());
+            const matchStatus = filterStatus === "ALL" || p.status === filterStatus;
+            return matchSearch && matchStatus;
+        });
+    }, [projects, searchTerm, filterStatus]);
+
+    const totalPages = Math.ceil(filteredProjects.length / ITEMS_PER_PAGE);
+    const paginatedProjects = useMemo(() => {
+        const start = (currentPage - 1) * ITEMS_PER_PAGE;
+        return filteredProjects.slice(start, start + ITEMS_PER_PAGE);
+    }, [filteredProjects, currentPage]);
+
+    // Reset page when filter changes
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchTerm, filterStatus]);
 
     // selectedMembers state removed
 
@@ -60,6 +85,8 @@ export default function ProjectsPage() {
                 name,
                 description: desc,
                 status,
+                budget: budget ? parseFloat(budget) : 0,
+                currency,
                 totalRevenue: 0,
                 totalExpense: 0,
                 memberIds: [],
@@ -68,6 +95,8 @@ export default function ProjectsPage() {
             setIsModalOpen(false);
             setName("");
             setDesc("");
+            setBudget("");
+            setCurrency("USD");
             // setSelectedMembers removed
             fetchData();
         } catch (error) {
@@ -110,6 +139,33 @@ export default function ProjectsPage() {
                 </div>
             </div>
 
+            {/* Filters */}
+            <div className="glass-card p-4 rounded-xl flex flex-wrap items-center gap-4">
+                <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" size={18} />
+                    <input
+                        type="text"
+                        placeholder="Tìm kiếm dự án..."
+                        value={searchTerm}
+                        onChange={e => setSearchTerm(e.target.value)}
+                        className="glass-input w-full pl-10 pr-4 py-2 rounded-lg text-sm"
+                    />
+                </div>
+                <select
+                    value={filterStatus}
+                    onChange={e => setFilterStatus(e.target.value)}
+                    className="glass-input px-4 py-2 rounded-lg text-sm"
+                >
+                    <option value="ALL">Tất cả trạng thái</option>
+                    <option value="ACTIVE">Đang hoạt động</option>
+                    <option value="PAUSED">Tạm dừng</option>
+                    <option value="COMPLETED">Hoàn thành</option>
+                </select>
+                <div className="text-sm text-[var(--muted)]">
+                    {filteredProjects.length} dự án
+                </div>
+            </div>
+
             <div className="glass-card rounded-2xl overflow-hidden border border-white/5">
                 <table className="w-full text-left text-sm">
                     <thead className="bg-[#1a1a1a] text-[var(--muted)] uppercase text-xs font-semibold tracking-wider">
@@ -124,7 +180,7 @@ export default function ProjectsPage() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                        {projects.map((project) => (
+                        {paginatedProjects.map((project) => (
                             <tr
                                 key={project.id}
                                 className="hover:bg-white/5 transition-colors group cursor-pointer"
@@ -175,11 +231,63 @@ export default function ProjectsPage() {
                                 </td>
                             </tr>
                         ))}
-                        {projects.length === 0 && !loading && (
-                            <tr><td colSpan={7} className="p-8 text-center text-[var(--muted)]">No projects found.</td></tr>
+                        {paginatedProjects.length === 0 && !loading && (
+                            <tr><td colSpan={7} className="p-8 text-center text-[var(--muted)]">
+                                {searchTerm || filterStatus !== "ALL" ? "Không tìm thấy dự án phù hợp" : "Chưa có dự án nào"}
+                            </td></tr>
                         )}
                     </tbody>
                 </table>
+                
+                {/* Pagination */}
+                {totalPages > 1 && (
+                    <div className="flex items-center justify-between p-4 border-t border-white/10">
+                        <div className="text-sm text-[var(--muted)]">
+                            Trang {currentPage} / {totalPages}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                                disabled={currentPage === 1}
+                                className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <ChevronLeft size={18} />
+                            </button>
+                            {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                                let pageNum;
+                                if (totalPages <= 5) {
+                                    pageNum = i + 1;
+                                } else if (currentPage <= 3) {
+                                    pageNum = i + 1;
+                                } else if (currentPage >= totalPages - 2) {
+                                    pageNum = totalPages - 4 + i;
+                                } else {
+                                    pageNum = currentPage - 2 + i;
+                                }
+                                return (
+                                    <button
+                                        key={pageNum}
+                                        onClick={() => setCurrentPage(pageNum)}
+                                        className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors ${
+                                            currentPage === pageNum 
+                                                ? "bg-blue-500 text-white" 
+                                                : "hover:bg-white/5 text-[var(--muted)]"
+                                        }`}
+                                    >
+                                        {pageNum}
+                                    </button>
+                                );
+                            })}
+                            <button
+                                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                                disabled={currentPage === totalPages}
+                                className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <ChevronRight size={18} />
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {
@@ -205,8 +313,27 @@ export default function ProjectsPage() {
                                         <option value="COMPLETED">Completed</option>
                                     </select>
                                 </div>
-
-
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-[var(--muted)] mb-1">Ngân sách</label>
+                                        <input 
+                                            type="number" 
+                                            value={budget} 
+                                            onChange={e => setBudget(e.target.value)} 
+                                            className="glass-input w-full p-2 rounded-lg" 
+                                            placeholder="0.00"
+                                            step="0.01"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-[var(--muted)] mb-1">Tiền tệ</label>
+                                        <select value={currency} onChange={e => setCurrency(e.target.value as any)} className="glass-input w-full p-2 rounded-lg">
+                                            <option value="USD">USD</option>
+                                            <option value="VND">VND</option>
+                                            <option value="KHR">KHR</option>
+                                        </select>
+                                    </div>
+                                </div>
 
                                 <button type="submit" className="glass-button w-full p-3 rounded-xl font-bold mt-4">Create Project</button>
                             </form>

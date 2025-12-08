@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-    BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend
+    BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, AreaChart, Area
 } from "recharts";
 import { getTransactions, getAccounts, getRevenues } from "@/lib/finance";
 import { Transaction, Account, Currency, MonthlyRevenue, Fund } from "@/types/finance";
@@ -28,6 +28,7 @@ export default function DashboardPage() {
     const [transactions, setTransactions] = useState<Transaction[]>([]);
     const [revenues, setRevenues] = useState<MonthlyRevenue[]>([]);
     const [funds, setFunds] = useState<Fund[]>([]);
+    const [accounts, setAccounts] = useState<Account[]>([]);
     const [userRole, setUserRole] = useState<Role>("STAFF");
     const [loading, setLoading] = useState(true);
     const [viewPeriod, setViewPeriod] = useState<ViewPeriod>("month");
@@ -42,14 +43,29 @@ export default function DashboardPage() {
     // Fund Expenses
     const [fundExpenses, setFundExpenses] = useState<Record<string, number>>({});
 
+    // Category Stats
+    const [categoryTotals, setCategoryTotals] = useState<Record<string, { in: number, out: number }>>({});
+    const [dailyCategoryStats, setDailyCategoryStats] = useState<any[]>([]);
+    
+    // Project Stats
+    const [projects, setProjects] = useState<any[]>([]);
+    const [projectStats, setProjectStats] = useState<Record<string, { in: number, out: number, budget: number }>>({});
+
     // Chart Data
     const [chartData, setChartData] = useState<any[]>([]);
     const [catData, setCatData] = useState<any[]>([]);
+    const [categoryTrendData, setCategoryTrendData] = useState<any[]>([]);
     const [salaryRatios, setSalaryRatios] = useState<any[]>([]);
 
     // Warnings
     const [highValueTxs, setHighValueTxs] = useState<Transaction[]>([]);
     const [pendingTxs, setPendingTxs] = useState<Transaction[]>([]);
+
+    // UI State for tables
+    const [showAllCategories, setShowAllCategories] = useState(false);
+    const [dailySearchTerm, setDailySearchTerm] = useState("");
+    const [showAllDays, setShowAllDays] = useState(false);
+    const [showAllProjects, setShowAllProjects] = useState(false);
 
     useEffect(() => {
         const u = localStorage.getItem("user") || sessionStorage.getItem("user");
@@ -63,12 +79,13 @@ export default function DashboardPage() {
         const loadData = async () => {
             setLoading(true);
             try {
-                const [txs, accs, exchangeRates, revsData, fundsData] = await Promise.all([
+                const [txs, accs, exchangeRates, revsData, fundsData, projectsData] = await Promise.all([
                     getTransactions(),
                     getAccounts(),
                     getExchangeRates(),
                     getRevenues(),
-                    getDocs(collection(db, "finance_funds")).then(s => s.docs.map(d => ({ id: d.id, ...d.data() } as Fund)))
+                    getDocs(collection(db, "finance_funds")).then(s => s.docs.map(d => ({ id: d.id, ...d.data() } as Fund))),
+                    getDocs(collection(db, "finance_projects")).then(s => s.docs.map(d => ({ id: d.id, ...d.data() })))
                 ]);
 
                 console.log("DEBUG: Accounts fetched:", accs);
@@ -77,6 +94,8 @@ export default function DashboardPage() {
                 setTransactions(txs);
                 setRevenues(revsData);
                 setFunds(fundsData);
+                setAccounts(accs);
+                setProjects(projectsData);
                 setRates(exchangeRates);
 
                 // 1. Calculate Total Balance (converted to USD)
@@ -91,7 +110,7 @@ export default function DashboardPage() {
                 setTotalBalance(balance);
 
                 // Store for recalculation
-                calculateMetrics(txs, exchangeRates, viewPeriod, revsData, fundsData);
+                calculateMetrics(txs, exchangeRates, viewPeriod, revsData, fundsData, projectsData);
 
             } catch (e) {
                 console.error(e);
@@ -106,11 +125,11 @@ export default function DashboardPage() {
     // Recalculate when period changes
     useEffect(() => {
         if (transactions.length > 0) {
-            calculateMetrics(transactions, rates, viewPeriod, revenues, funds);
+            calculateMetrics(transactions, rates, viewPeriod, revenues, funds, projects);
         }
     }, [viewPeriod]);
 
-    const calculateMetrics = (txs: Transaction[], exchangeRates: any, period: ViewPeriod, revs: MonthlyRevenue[], fundsData: Fund[]) => {
+    const calculateMetrics = (txs: Transaction[], exchangeRates: any, period: ViewPeriod, revs: MonthlyRevenue[], fundsData: Fund[], projectsData: any[]) => {
         const now = new Date();
         let pIn = 0;
         let pOut = 0;
@@ -120,15 +139,35 @@ export default function DashboardPage() {
         const fundStats: Record<string, number> = {};
         const highValue: Transaction[] = [];
         const pendingList: Transaction[] = [];
+        
+        // Category totals (all time for current period)
+        const catTotals: Record<string, { in: number, out: number }> = {};
+        
+        // Daily category stats (last 30 days)
+        const dailyStats: Record<string, Record<string, { in: number, out: number }>> = {};
+        
+        // Project stats
+        const projStats: Record<string, { in: number, out: number, budget: number }> = {};
 
         // Initialize fund stats with fund names
         fundsData.forEach(f => {
             fundStats[f.name] = 0;
         });
+        
+        // Initialize project stats
+        projectsData.forEach(p => {
+            projStats[p.id] = { 
+                in: 0, 
+                out: 0, 
+                budget: p.budget || 0 
+            };
+        });
 
         txs.forEach(tx => {
             const d = new Date(tx.date);
             const amountUSD = convertCurrency(tx.amount, tx.currency, "USD", exchangeRates);
+            const dateKey = d.toISOString().split('T')[0]; // YYYY-MM-DD
+            const cat = tx.category || "Khác";
 
             // Pending Count
             if (tx.status === "PENDING") {
@@ -155,10 +194,32 @@ export default function DashboardPage() {
                 inPeriod = d.getFullYear() === now.getFullYear();
             }
 
-            // Period In/Out
-            if (tx.status === "APPROVED" && inPeriod) {
-                if (tx.type === "IN") pIn += amountUSD;
-                else pOut += amountUSD;
+            // Only process APPROVED transactions
+            if (tx.status === "APPROVED") {
+                // Period In/Out
+                if (inPeriod) {
+                    if (tx.type === "IN") pIn += amountUSD;
+                    else pOut += amountUSD;
+                    
+                    // Category totals for current period
+                    if (!catTotals[cat]) catTotals[cat] = { in: 0, out: 0 };
+                    if (tx.type === "IN") catTotals[cat].in += amountUSD;
+                    else catTotals[cat].out += amountUSD;
+                    
+                    // Project stats
+                    if (tx.projectId && projStats[tx.projectId]) {
+                        if (tx.type === "IN") projStats[tx.projectId].in += amountUSD;
+                        else projStats[tx.projectId].out += amountUSD;
+                    }
+                }
+                
+                // Daily/Period stats for trend chart
+                if (inPeriod) {
+                    if (!dailyStats[dateKey]) dailyStats[dateKey] = {};
+                    if (!dailyStats[dateKey][cat]) dailyStats[dateKey][cat] = { in: 0, out: 0 };
+                    if (tx.type === "IN") dailyStats[dateKey][cat].in += amountUSD;
+                    else dailyStats[dateKey][cat].out += amountUSD;
+                }
             }
 
             // Chart Data (Last 6 Months)
@@ -194,6 +255,14 @@ export default function DashboardPage() {
         setFundExpenses(fundStats);
         setHighValueTxs(highValue.slice(0, 5));
         setPendingTxs(pendingList.slice(0, 5));
+        setCategoryTotals(catTotals);
+        setProjectStats(projStats);
+        
+        // Format daily stats for table
+        const dailyArray = Object.entries(dailyStats)
+            .sort((a, b) => b[0].localeCompare(a[0])) // Sort by date desc
+            .slice(0, 30); // Last 30 days
+        setDailyCategoryStats(dailyArray);
 
         // Format Chart Data
         const cData = Object.entries(monthlyStats).map(([key, val]) => ({
@@ -213,6 +282,44 @@ export default function DashboardPage() {
             .sort((a, b) => b.value - a.value)
             .slice(0, 5);
         setCatData(pData);
+
+        // Format Category Trend Data (based on period)
+        // Get top 5 categories by total expense
+        const topCategories = Object.entries(catStats)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([cat]) => cat);
+
+        // Build trend data based on period
+        const trendData: Record<string, any> = {};
+        Object.entries(dailyStats).forEach(([date, cats]) => {
+            let dateLabel = "";
+            const d = new Date(date);
+            
+            if (period === "month") {
+                // Show day of month
+                dateLabel = d.toLocaleDateString('vi-VN', { day: 'numeric', month: 'short' });
+            } else if (period === "quarter") {
+                // Show week number or date
+                dateLabel = d.toLocaleDateString('vi-VN', { day: 'numeric', month: 'short' });
+            } else {
+                // Show month for year view
+                dateLabel = d.toLocaleDateString('vi-VN', { month: 'short', year: '2-digit' });
+            }
+            
+            const dateObj: any = { date: dateLabel };
+            topCategories.forEach(cat => {
+                const catData = (cats as any)[cat];
+                dateObj[cat] = catData ? catData.out : 0;
+            });
+            trendData[date] = dateObj;
+        });
+
+        const trendArray = Object.entries(trendData)
+            .sort((a, b) => a[0].localeCompare(b[0])) // Sort by date asc
+            .map(([, data]) => data);
+        
+        setCategoryTrendData(trendArray);
 
         // Calculate Salary Ratios
         const currentMonthRev = revs.find(r => {
@@ -341,30 +448,30 @@ export default function DashboardPage() {
                 </Link>
             </div>
 
-            {/* Fund Expense Cards */}
+            {/* Account Cards */}
             <div className="glass-card p-6 rounded-xl border border-white/5">
-                <h3 className="text-lg font-bold mb-4">Chi theo Quỹ ({getPeriodLabel()})</h3>
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                    {Object.entries(fundExpenses).map(([name, amount]) => (
-                        <div key={name} className="bg-white/5 rounded-xl p-4 border border-white/10">
-                            <div className="flex items-center gap-2 mb-2">
-                                <div
-                                    className="w-3 h-3 rounded-full"
-                                    style={{ backgroundColor: FUND_COLORS[name] || "#888" }}
-                                />
-                                <span className="text-sm text-[var(--muted)]">{name}</span>
-                            </div>
-                            <div className="text-xl font-bold text-white">{formatCurrency(amount)}</div>
-                            {periodOut > 0 && (
-                                <div className="text-xs text-[var(--muted)] mt-1">
-                                    {((amount / periodOut) * 100).toFixed(1)}% tổng chi
+                <h3 className="text-lg font-bold mb-4">Tài khoản</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {accounts.map(acc => {
+                        const balanceUSD = convertCurrency(acc.balance, acc.currency, "USD", rates);
+                        return (
+                            <div key={acc.id} className="bg-white/5 rounded-xl p-4 border border-white/10 hover:border-white/20 transition-all">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-sm text-[var(--muted)]">{acc.name}</span>
+                                    <span className="text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-400">{acc.type}</span>
                                 </div>
-                            )}
-                        </div>
-                    ))}
-                    {Object.keys(fundExpenses).length === 0 && (
+                                <div className="text-2xl font-bold text-white mb-1">
+                                    {acc.balance.toLocaleString()} <span className="text-sm text-[var(--muted)]">{acc.currency}</span>
+                                </div>
+                                <div className="text-xs text-[var(--muted)]">
+                                    ≈ {formatCurrency(balanceUSD)}
+                                </div>
+                            </div>
+                        );
+                    })}
+                    {accounts.length === 0 && (
                         <div className="col-span-full text-center text-[var(--muted)] py-4">
-                            Chưa có dữ liệu quỹ. Vui lòng tạo quỹ và gắn giao dịch.
+                            Chưa có tài khoản. Vui lòng tạo tài khoản.
                         </div>
                     )}
                 </div>
@@ -416,6 +523,379 @@ export default function DashboardPage() {
                             </PieChart>
                         </ResponsiveContainer>
                     </div>
+                </div>
+            </div>
+
+            {/* Category Trend Area Chart */}
+            <div className="glass-card p-6 rounded-xl border border-white/5">
+                <h3 className="text-lg font-bold mb-6">
+                    Biến động Chi phí theo Hạng mục ({getPeriodLabel()})
+                </h3>
+                <div className="h-80">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={categoryTrendData}>
+                            <defs>
+                                {catData.slice(0, 5).map((cat, index) => (
+                                    <linearGradient key={`gradient-${cat.name}`} id={`color-${index}`} x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor={COLORS[index % COLORS.length]} stopOpacity={0.8}/>
+                                        <stop offset="95%" stopColor={COLORS[index % COLORS.length]} stopOpacity={0.1}/>
+                                    </linearGradient>
+                                ))}
+                            </defs>
+                            <XAxis 
+                                dataKey="date" 
+                                stroke="#525252" 
+                                tick={{ fontSize: 11 }}
+                                angle={-45}
+                                textAnchor="end"
+                                height={80}
+                            />
+                            <YAxis stroke="#525252" />
+                            <Tooltip
+                                contentStyle={{ backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
+                                formatter={(value: number) => formatCurrency(value)}
+                            />
+                            <Legend />
+                            {catData.slice(0, 5).map((cat, index) => (
+                                <Area
+                                    key={cat.name}
+                                    type="monotone"
+                                    dataKey={cat.name}
+                                    stroke={COLORS[index % COLORS.length]}
+                                    strokeWidth={2}
+                                    fill={`url(#color-${index})`}
+                                    dot={{ r: 3, fill: COLORS[index % COLORS.length] }}
+                                    activeDot={{ r: 5 }}
+                                />
+                            ))}
+                        </AreaChart>
+                    </ResponsiveContainer>
+                </div>
+            </div>
+
+            {/* Fund Expense Cards */}
+            <div className="glass-card p-6 rounded-xl border border-white/5">
+                <h3 className="text-lg font-bold mb-4">Chi theo Quỹ ({getPeriodLabel()})</h3>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                    {Object.entries(fundExpenses).map(([name, amount]) => (
+                        <div key={name} className="bg-white/5 rounded-xl p-4 border border-white/10">
+                            <div className="flex items-center gap-2 mb-2">
+                                <div
+                                    className="w-3 h-3 rounded-full"
+                                    style={{ backgroundColor: FUND_COLORS[name] || "#888" }}
+                                />
+                                <span className="text-sm text-[var(--muted)]">{name}</span>
+                            </div>
+                            <div className="text-xl font-bold text-white">{formatCurrency(amount)}</div>
+                            {periodOut > 0 && (
+                                <div className="text-xs text-[var(--muted)] mt-1">
+                                    {((amount / periodOut) * 100).toFixed(1)}% tổng chi
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                    {Object.keys(fundExpenses).length === 0 && (
+                        <div className="col-span-full text-center text-[var(--muted)] py-4">
+                            Chưa có dữ liệu quỹ. Vui lòng tạo quỹ và gắn giao dịch.
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Project Summary */}
+            <div className="glass-card p-6 rounded-xl border border-white/5">
+                <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg font-bold">Thu Chi theo Dự án ({getPeriodLabel()})</h3>
+                    {projects.filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0)).length > 5 && (
+                        <button
+                            onClick={() => setShowAllProjects(!showAllProjects)}
+                            className="text-sm text-blue-400 hover:text-blue-300 transition-colors"
+                        >
+                            {showAllProjects ? "Thu gọn ↑" : `Xem tất cả (${projects.filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0)).length}) ↓`}
+                        </button>
+                    )}
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                        <thead className="bg-[#1a1a1a] text-[var(--muted)] text-xs uppercase font-semibold tracking-wider">
+                            <tr>
+                                <th className="p-4 border-b border-white/10">Dự án</th>
+                                <th className="p-4 border-b border-white/10 text-right">Ngân sách</th>
+                                <th className="p-4 border-b border-white/10 text-right">Thu</th>
+                                <th className="p-4 border-b border-white/10 text-right">Chi</th>
+                                <th className="p-4 border-b border-white/10 text-right">Còn lại</th>
+                                <th className="p-4 border-b border-white/10 text-right">% Sử dụng</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                            {projects
+                                .filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0))
+                                .sort((a, b) => (projectStats[b.id]?.out || 0) - (projectStats[a.id]?.out || 0))
+                                .slice(0, showAllProjects ? undefined : 5)
+                                .map(project => {
+                                    const stats = projectStats[project.id];
+                                    const remaining = stats.budget - stats.out;
+                                    const percentUsed = stats.budget > 0 ? (stats.out / stats.budget * 100) : 0;
+                                    const isOverBudget = stats.out > stats.budget;
+                                    
+                                    return (
+                                        <tr key={project.id} className="hover:bg-white/5 transition-colors">
+                                            <td className="p-4">
+                                                <div className="font-medium text-white">{project.name}</div>
+                                                {project.description && (
+                                                    <div className="text-xs text-[var(--muted)] truncate max-w-[200px]">
+                                                        {project.description}
+                                                    </div>
+                                                )}
+                                            </td>
+                                            <td className="p-4 text-right text-[var(--muted)]">
+                                                {stats.budget > 0 ? formatCurrency(stats.budget) : "-"}
+                                            </td>
+                                            <td className="p-4 text-right font-bold text-green-400">
+                                                {stats.in > 0 ? formatCurrency(stats.in) : "-"}
+                                            </td>
+                                            <td className="p-4 text-right font-bold text-red-400">
+                                                {stats.out > 0 ? formatCurrency(stats.out) : "-"}
+                                            </td>
+                                            <td className={`p-4 text-right font-bold ${remaining >= 0 ? "text-green-400" : "text-red-400"}`}>
+                                                {stats.budget > 0 ? formatCurrency(remaining) : "-"}
+                                            </td>
+                                            <td className="p-4 text-right">
+                                                {stats.budget > 0 ? (
+                                                    <div className="flex items-center justify-end gap-2">
+                                                        <span className={`font-bold ${isOverBudget ? "text-red-400" : percentUsed > 80 ? "text-yellow-400" : "text-green-400"}`}>
+                                                            {percentUsed.toFixed(1)}%
+                                                        </span>
+                                                        <div className="w-20 h-2 bg-white/10 rounded-full overflow-hidden">
+                                                            <div 
+                                                                className={`h-full transition-all ${isOverBudget ? "bg-red-500" : percentUsed > 80 ? "bg-yellow-500" : "bg-green-500"}`}
+                                                                style={{ width: `${Math.min(percentUsed, 100)}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                ) : "-"}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            {projects.filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0)).length === 0 && (
+                                <tr>
+                                    <td colSpan={6} className="p-8 text-center text-[var(--muted)]">
+                                        Chưa có dữ liệu dự án trong kỳ này
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            {/* Project Budget vs Expense Chart */}
+            {projects.filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0)).length > 0 && (
+                <div className="glass-card p-6 rounded-xl border border-white/5">
+                    <h3 className="text-lg font-bold mb-6">Ngân sách vs Chi tiêu theo Dự án ({getPeriodLabel()})</h3>
+                    
+                    {/* Bar Chart */}
+                    <div className="h-80">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart 
+                                data={projects
+                                    .filter(p => projectStats[p.id] && (projectStats[p.id].in > 0 || projectStats[p.id].out > 0))
+                                    .sort((a, b) => (projectStats[b.id]?.out || 0) - (projectStats[a.id]?.out || 0))
+                                    .slice(0, 8)
+                                    .map(p => ({
+                                        name: p.name.length > 15 ? p.name.substring(0, 15) + '...' : p.name,
+                                        'Ngân sách': projectStats[p.id].budget,
+                                        'Chi tiêu': projectStats[p.id].out,
+                                        'Còn lại': Math.max(0, projectStats[p.id].budget - projectStats[p.id].out)
+                                    }))}
+                            >
+                                <XAxis 
+                                    dataKey="name" 
+                                    stroke="#525252" 
+                                    tick={{ fontSize: 11 }}
+                                    angle={-20}
+                                    textAnchor="end"
+                                    height={60}
+                                />
+                                <YAxis stroke="#525252" />
+                                <Tooltip
+                                    contentStyle={{ backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '8px' }}
+                                    formatter={(value: number) => formatCurrency(value)}
+                                />
+                                <Legend />
+                                <Bar dataKey="Ngân sách" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                                <Bar dataKey="Chi tiêu" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                                <Bar dataKey="Còn lại" fill="#22c55e" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                    
+                    {/* Summary Cards */}
+                    <div className="mt-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div className="bg-white/5 rounded-lg p-4 border border-white/10">
+                            <div className="text-xs text-[var(--muted)] mb-1">Tổng Ngân sách</div>
+                            <div className="text-xl font-bold text-blue-400">
+                                {formatCurrency(Object.values(projectStats).reduce((sum, s) => sum + s.budget, 0))}
+                            </div>
+                        </div>
+                        <div className="bg-white/5 rounded-lg p-4 border border-white/10">
+                            <div className="text-xs text-[var(--muted)] mb-1">Tổng Chi</div>
+                            <div className="text-xl font-bold text-red-400">
+                                {formatCurrency(Object.values(projectStats).reduce((sum, s) => sum + s.out, 0))}
+                            </div>
+                        </div>
+                        <div className="bg-white/5 rounded-lg p-4 border border-white/10">
+                            <div className="text-xs text-[var(--muted)] mb-1">Còn lại</div>
+                            <div className="text-xl font-bold text-green-400">
+                                {formatCurrency(Object.values(projectStats).reduce((sum, s) => sum + (s.budget - s.out), 0))}
+                            </div>
+                        </div>
+                        <div className="bg-white/5 rounded-lg p-4 border border-white/10">
+                            <div className="text-xs text-[var(--muted)] mb-1">% Sử dụng TB</div>
+                            <div className="text-xl font-bold text-white">
+                                {(() => {
+                                    const totalBudget = Object.values(projectStats).reduce((sum, s) => sum + s.budget, 0);
+                                    const totalOut = Object.values(projectStats).reduce((sum, s) => sum + s.out, 0);
+                                    return totalBudget > 0 ? ((totalOut / totalBudget) * 100).toFixed(1) : "0";
+                                })()}%
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Daily Category Stats - Accordion Style */}
+            <div className="glass-card p-6 rounded-xl border border-white/5">
+                <div className="flex items-center justify-between mb-4 gap-4">
+                    <h3 className="text-lg font-bold">Chi tiết theo ngày ({getPeriodLabel()})</h3>
+                    <div className="flex items-center gap-2">
+                        <input
+                            type="text"
+                            placeholder="Tìm hạng mục..."
+                            value={dailySearchTerm}
+                            onChange={(e) => setDailySearchTerm(e.target.value)}
+                            className="glass-input px-3 py-2 rounded-lg text-sm w-48"
+                        />
+                        {dailyCategoryStats.length > 10 && (
+                            <button
+                                onClick={() => setShowAllDays(!showAllDays)}
+                                className="text-sm text-blue-400 hover:text-blue-300 transition-colors whitespace-nowrap"
+                            >
+                                {showAllDays ? "Thu gọn" : `Xem thêm (${dailyCategoryStats.length})`}
+                            </button>
+                        )}
+                    </div>
+                </div>
+                <div className="space-y-3 max-h-[600px] overflow-y-auto pr-2">
+                    {dailyCategoryStats
+                        .filter(([date, categories]) => {
+                            if (!dailySearchTerm) return true;
+                            const searchLower = dailySearchTerm.toLowerCase();
+                            return Object.keys(categories).some(cat => 
+                                cat.toLowerCase().includes(searchLower)
+                            );
+                        })
+                        .slice(0, showAllDays ? undefined : 10)
+                        .map(([date, categories]) => {
+                        const dailyTotal = Object.values(categories as Record<string, { in: number, out: number }>)
+                            .reduce((sum, data) => sum + data.in + data.out, 0);
+                        const dailyIn = Object.values(categories as Record<string, { in: number, out: number }>)
+                            .reduce((sum, data) => sum + data.in, 0);
+                        const dailyOut = Object.values(categories as Record<string, { in: number, out: number }>)
+                            .reduce((sum, data) => sum + data.out, 0);
+                        const dailyDiff = dailyIn - dailyOut;
+                        
+                        return (
+                            <details key={date} className="bg-white/5 rounded-lg border border-white/10 group">
+                                <summary className="p-4 cursor-pointer hover:bg-white/5 transition-all list-none">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-2xl group-open:rotate-90 transition-transform">▶</span>
+                                            <div>
+                                                <div className="font-bold text-white">
+                                                    {new Date(date).toLocaleDateString('vi-VN', { weekday: 'short', day: 'numeric', month: 'short' })}
+                                                </div>
+                                                <div className="text-xs text-[var(--muted)]">
+                                                    {Object.keys(categories).length} hạng mục
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-4">
+                                            <div className="text-right">
+                                                <div className="text-xs text-[var(--muted)]">Thu</div>
+                                                <div className="text-sm font-bold text-green-400">
+                                                    {dailyIn > 0 ? formatCurrency(dailyIn) : "-"}
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <div className="text-xs text-[var(--muted)]">Chi</div>
+                                                <div className="text-sm font-bold text-red-400">
+                                                    {dailyOut > 0 ? formatCurrency(dailyOut) : "-"}
+                                                </div>
+                                            </div>
+                                            <div className="text-right min-w-[100px]">
+                                                <div className="text-xs text-[var(--muted)]">Biến động</div>
+                                                <div className={`text-sm font-bold ${dailyDiff >= 0 ? "text-green-400" : "text-red-400"}`}>
+                                                    {dailyDiff >= 0 ? "↑" : "↓"} {formatCurrency(Math.abs(dailyDiff))}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </summary>
+                                <div className="px-4 pb-4 pt-2 border-t border-white/10">
+                                    <div className="space-y-2">
+                                        {Object.entries(categories as Record<string, { in: number, out: number }>)
+                                            .filter(([cat]) => {
+                                                if (!dailySearchTerm) return true;
+                                                return cat.toLowerCase().includes(dailySearchTerm.toLowerCase());
+                                            })
+                                            .sort((a, b) => (b[1].out) - (a[1].out))
+                                            .map(([cat, data]) => {
+                                                const catDiff = data.in - data.out;
+                                                return (
+                                                    <div key={cat} className="flex items-center justify-between p-2 rounded hover:bg-white/5">
+                                                        <span className="text-sm text-white">{cat}</span>
+                                                        <div className="flex items-center gap-3">
+                                                            {data.in > 0 && (
+                                                                <span className="text-xs text-green-400">
+                                                                    +{formatCurrency(data.in)}
+                                                                </span>
+                                                            )}
+                                                            {data.out > 0 && (
+                                                                <span className="text-xs text-red-400">
+                                                                    -{formatCurrency(data.out)}
+                                                                </span>
+                                                            )}
+                                                            <span className={`text-xs font-bold min-w-[80px] text-right ${catDiff >= 0 ? "text-green-400" : "text-red-400"}`}>
+                                                                {catDiff >= 0 ? "↑" : "↓"} {formatCurrency(Math.abs(catDiff))}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                    </div>
+                                </div>
+                            </details>
+                        );
+                    })}
+                    {dailyCategoryStats.length === 0 && (
+                        <div className="text-center text-[var(--muted)] py-8">
+                            Chưa có dữ liệu
+                        </div>
+                    )}
+                    {dailyCategoryStats.length > 0 && 
+                     dailyCategoryStats.filter(([date, categories]) => {
+                        if (!dailySearchTerm) return true;
+                        const searchLower = dailySearchTerm.toLowerCase();
+                        return Object.keys(categories).some(cat => 
+                            cat.toLowerCase().includes(searchLower)
+                        );
+                    }).length === 0 && (
+                        <div className="text-center text-[var(--muted)] py-8">
+                            Không tìm thấy hạng mục "{dailySearchTerm}"
+                        </div>
+                    )}
                 </div>
             </div>
 
