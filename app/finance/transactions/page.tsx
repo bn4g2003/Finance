@@ -145,7 +145,13 @@ export default function TransactionsPage() {
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 onSuccess={fetchTransactions}
-                currentUser={currentUser ? { ...currentUser, role: userRole } : undefined}
+                currentUser={currentUser ? { 
+                    id: currentUser.id || currentUser.uid,
+                    uid: currentUser.uid || currentUser.id,
+                    name: currentUser.name || currentUser.displayName || "Unknown",
+                    role: userRole,
+                    projectIds: currentUser.projectIds || []
+                } : undefined}
             />
         </div>
     );

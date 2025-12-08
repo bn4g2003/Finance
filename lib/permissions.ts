@@ -7,9 +7,11 @@ export const PERMISSIONS = {
         canViewUsers: true,
         canViewAllTransactions: true,
         canViewGlobalStats: true,
-        canViewAccounts: true, // Company Bank Accounts
+        canViewAccounts: true,
         canManageFixedCosts: true,
-        canManageMetadata: true, // Projects, Funds
+        canManageProjects: true,
+        canManageFunds: true,
+        canManageRevenue: true,
         canViewReports: true,
         canViewLogs: true,
         allowedCategories: ["ALL"],
@@ -22,21 +24,24 @@ export const PERMISSIONS = {
         canViewGlobalStats: true,
         canViewAccounts: true,
         canManageFixedCosts: true,
-        canManageMetadata: true,
+        canManageProjects: true,
+        canManageFunds: true,
+        canManageRevenue: true,
         canViewReports: true,
         canViewLogs: false,
         allowedCategories: ["ALL"],
     },
-    TREASURER: { // Thủ quỹ - Legacy role, treat similar to Accountant but restricted? Or just Staff? 
-        // Based on previous convo, Treasurer had specific categories. Let's keep specific categories but restrict stats.
+    TREASURER: { // Thủ quỹ - chỉ quản lý tài khoản và quỹ nhóm
         canApprove: false,
         canEditBalance: false,
         canViewUsers: false,
-        canViewAllTransactions: false, // Only own? Or needed for operation? content "Thủ quỹ" suggests they hold money, so maybe View All Txs and Accounts is needed.
+        canViewAllTransactions: false,
         canViewGlobalStats: false,
         canViewAccounts: true,
         canManageFixedCosts: false,
-        canManageMetadata: false,
+        canManageProjects: false,
+        canManageFunds: true,
+        canManageRevenue: false,
         canViewReports: false,
         canViewLogs: false,
         allowedCategories: [
@@ -54,11 +59,13 @@ export const PERMISSIONS = {
         canApprove: false,
         canEditBalance: false,
         canViewUsers: false,
-        canViewAllTransactions: false, // Staff/Manager sees only own
+        canViewAllTransactions: false,
         canViewGlobalStats: false,
         canViewAccounts: false,
         canManageFixedCosts: false,
-        canManageMetadata: true, // Managers need projects
+        canManageProjects: true,
+        canManageFunds: true,
+        canManageRevenue: true,
         canViewReports: true,
         canViewLogs: false,
         allowedCategories: ["ALL"],
@@ -71,10 +78,12 @@ export const PERMISSIONS = {
         canViewGlobalStats: false,
         canViewAccounts: false,
         canManageFixedCosts: false,
-        canManageMetadata: false,
+        canManageProjects: false,
+        canManageFunds: false,
+        canManageRevenue: false,
         canViewReports: false,
         canViewLogs: false,
-        allowedCategories: ["ALL"], // Can request anything? Or restricted? Assuming ALL for request.
+        allowedCategories: ["ALL"],
     }
 };
 
@@ -112,8 +121,16 @@ export function canManageFixedCosts(role: Role = "ADMIN") {
     return (PERMISSIONS[role] || PERMISSIONS["STAFF"]).canManageFixedCosts;
 }
 
-export function canManageMetadata(role: Role = "ADMIN") { // Projects, Funds
-    return (PERMISSIONS[role] || PERMISSIONS["STAFF"]).canManageMetadata;
+export function canManageProjects(role: Role = "ADMIN") {
+    return (PERMISSIONS[role] || PERMISSIONS["STAFF"]).canManageProjects;
+}
+
+export function canManageFunds(role: Role = "ADMIN") {
+    return (PERMISSIONS[role] || PERMISSIONS["STAFF"]).canManageFunds;
+}
+
+export function canManageRevenue(role: Role = "ADMIN") {
+    return (PERMISSIONS[role] || PERMISSIONS["STAFF"]).canManageRevenue;
 }
 
 export function canViewReports(role: Role = "ADMIN") {
@@ -127,51 +144,101 @@ export function canViewLogs(role: Role = "ADMIN") {
 export function getUserRole(user: any): Role {
     if (!user) return "STAFF";
 
-    // Debug log
-    console.log("🔍 getUserRole DEBUG:", {
-        email: user.email,
-        employmentPosition: user.employment?.position,
-        userPosition: user.position,
-        userRole: user.role
-    });
-
-    // Kiểm tra employment.position từ hệ thống nhân sự
-    const employmentPosition = user.employment?.position ? user.employment.position.toUpperCase() : "";
-    
-    // Nếu position trong EmploymentInfo là "CEO&FOUNDER" thì là ADMIN
-    if (employmentPosition === "CEO&FOUNDER") {
-        console.log("✅ Matched CEO&FOUNDER -> ADMIN");
-        return "ADMIN";
+    // 1. Ưu tiên kiểm tra financeRole được phân quyền trực tiếp
+    if (user.financeRole && user.financeRole !== "NONE") {
+        const validRoles: Role[] = ["ADMIN", "ACCOUNTANT", "TREASURER", "MANAGER", "STAFF"];
+        if (validRoles.includes(user.financeRole)) {
+            return user.financeRole as Role;
+        }
     }
 
-    // Check strict Admin conditions (fallback)
-    const position = user.position ? user.position.toUpperCase() : "";
-    const role = user.role ? user.role.toUpperCase() : "";
-
-    // Hardcode for CEO email
+    // 2. Hardcode ADMIN cho CEO email
     if (user.email && user.email.toLowerCase() === "ceo.fata@gmail.com") {
         return "ADMIN";
     }
+
+    // 3. Kiểm tra employment.position từ hệ thống nhân sự
+    const employmentPosition = user.employment?.position ? user.employment.position.toUpperCase() : "";
+    
+    if (employmentPosition === "CEO&FOUNDER") {
+        return "ADMIN";
+    }
+
+    // 4. Fallback theo position/role cũ
+    const position = user.position ? user.position.toUpperCase() : "";
+    const role = user.role ? user.role.toUpperCase() : "";
 
     if (position.includes("CEO") || role === "ADMIN") {
         return "ADMIN";
     }
 
-    // Check Accountant
     if (employmentPosition.includes("KẾ TOÁN") || position.includes("KẾ TOÁN") || role === "ACCOUNTANT") {
         return "ACCOUNTANT";
     }
 
-    // Check Treasurer (Thủ quỹ)
     if (employmentPosition.includes("THỦ QUỸ") || position.includes("THỦ QUỸ") || role === "TREASURER") {
         return "TREASURER";
     }
 
-    // Check Manager
     if (role === "MANAGER" || employmentPosition.includes("QUẢN LÝ") || position.includes("QUẢN LÝ") || employmentPosition.includes("TRƯỞNG PHÒNG") || position.includes("TRƯỞNG PHÒNG")) {
         return "MANAGER";
     }
 
-    // Default to STAFF - tất cả các position khác
+    // 5. Default to STAFF
     return "STAFF";
+}
+
+// Kiểm tra user có quyền truy cập hệ thống tài chính không
+export function canAccessFinanceSystem(user: any): boolean {
+    if (!user) return false;
+    
+    // Admin luôn được truy cập
+    if (user.email?.toLowerCase() === "ceo.fata@gmail.com") return true;
+    if (user.employment?.position?.toUpperCase() === "CEO&FOUNDER") return true;
+    
+    // Kiểm tra financeRole
+    if (user.financeRole) {
+        return user.financeRole !== "NONE";
+    }
+    
+    // Nếu chưa được phân quyền financeRole -> không cho truy cập
+    return false;
+}
+
+// Kiểm tra user có quyền chuyển tiền nội bộ không (STAFF không được)
+export function canTransferMoney(role: Role): boolean {
+    return role !== "STAFF";
+}
+
+// Lấy danh sách project mà user được phép truy cập
+export function getAccessibleProjects(user: any, allProjects: any[]): any[] {
+    const role = getUserRole(user);
+    
+    // Admin, Accountant, Manager có thể xem tất cả
+    if (role === "ADMIN" || role === "ACCOUNTANT" || role === "MANAGER") {
+        return allProjects;
+    }
+    
+    // STAFF và TREASURER chỉ xem project mình tham gia
+    const userId = user?.uid || user?.id;
+    return allProjects.filter(p => 
+        p.memberIds?.includes(userId) || 
+        p.createdBy === userId
+    );
+}
+
+// Lấy danh sách account mà user được phép truy cập
+export function getAccessibleAccounts(user: any, allAccounts: any[], accessibleProjectIds: string[]): any[] {
+    const role = getUserRole(user);
+    
+    // Admin, Accountant có thể xem tất cả
+    if (role === "ADMIN" || role === "ACCOUNTANT") {
+        return allAccounts;
+    }
+    
+    // Các role khác chỉ xem account của project mình hoặc account chung
+    return allAccounts.filter(a => 
+        !a.projectId || // Account chung
+        accessibleProjectIds.includes(a.projectId)
+    );
 }

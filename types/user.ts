@@ -8,6 +8,9 @@ export type Position =
   | 'Phó giám đốc'
   | 'Giám đốc';
 
+// Finance system specific role
+export type FinanceRole = 'ADMIN' | 'ACCOUNTANT' | 'TREASURER' | 'MANAGER' | 'STAFF' | 'NONE';
+
 // Thông tin employment đồng bộ từ hệ thống chấm công/nhân sự bên ngoài
 export interface EmploymentInfo {
   id: string;
@@ -64,4 +67,7 @@ export interface UserProfile {
 
   // Thông tin employment đồng bộ từ hệ thống khác (optional)
   employment?: EmploymentInfo;
+
+  // Finance system specific role (phân quyền riêng cho hệ thống tài chính)
+  financeRole?: FinanceRole;
 }

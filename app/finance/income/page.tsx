@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createTransaction, getAccounts, updateAccountBalance, getProjects } from "@/lib/finance";
 import { Account, Currency, Project, Transaction } from "@/types/finance";
 import { uploadImage } from "@/lib/upload";
-import { collection, getDocs, query, where, orderBy } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { getUserRole, Role } from "@/lib/permissions";
+import { getUserRole, getAccessibleProjects, getAccessibleAccounts, Role } from "@/lib/permissions";
 
 const INCOME_SOURCES = ["COD VET", "COD JNT", "Khách CK", "Khác"];
 
@@ -17,6 +17,7 @@ export default function IncomePage() {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [currentUser, setCurrentUser] = useState<any>(null);
+    const [userRole, setUserRole] = useState<Role>("STAFF");
 
     // Form State
     const [amount, setAmount] = useState("");
@@ -34,10 +35,33 @@ export default function IncomePage() {
     const [filterSource, setFilterSource] = useState("");
 
     useEffect(() => {
-        const u = localStorage.getItem("user");
-        if (u) setCurrentUser(JSON.parse(u));
-        fetchData();
+        const u = localStorage.getItem("user") || sessionStorage.getItem("user");
+        if (u) {
+            const parsed = JSON.parse(u);
+            setCurrentUser(parsed);
+            setUserRole(getUserRole(parsed));
+        }
     }, []);
+
+    // Fetch data when user info is ready
+    useEffect(() => {
+        if (currentUser !== null) {
+            fetchData();
+        }
+    }, [currentUser]);
+
+    // Filter projects and accounts based on user role
+    const accessibleProjects = useMemo(() => {
+        return getAccessibleProjects(currentUser, projects);
+    }, [currentUser, projects]);
+
+    const accessibleProjectIds = useMemo(() => {
+        return accessibleProjects.map(p => p.id);
+    }, [accessibleProjects]);
+
+    const accessibleAccounts = useMemo(() => {
+        return getAccessibleAccounts(currentUser, accounts, accessibleProjectIds);
+    }, [currentUser, accounts, accessibleProjectIds]);
 
     const fetchData = async () => {
         setLoading(true);
@@ -57,11 +81,20 @@ export default function IncomePage() {
     };
 
     const fetchTransactions = async () => {
+        if (!currentUser) return;
+        
         try {
             const snapshot = await getDocs(collection(db, "finance_transactions"));
             let txs = snapshot.docs
                 .map(d => ({ id: d.id, ...d.data() } as Transaction))
                 .filter(t => t.type === "IN");
+
+            // Role-based filter: STAFF chỉ xem giao dịch của mình
+            const role = getUserRole(currentUser);
+            if (role === "STAFF") {
+                const userId = currentUser.uid || currentUser.id;
+                txs = txs.filter(t => t.userId === userId);
+            }
 
             // Apply filters
             if (filterDate) {
@@ -218,8 +251,7 @@ export default function IncomePage() {
                             value={projectId}
                             onChange={e => {
                                 setProjectId(e.target.value);
-                                // Reset account if it doesn't match new project
-                                const currentAcc = accounts.find(a => a.id === accountId);
+                                const currentAcc = accessibleAccounts.find(a => a.id === accountId);
                                 if (currentAcc?.projectId && currentAcc.projectId !== e.target.value) {
                                     setAccountId("");
                                 }
@@ -227,10 +259,13 @@ export default function IncomePage() {
                             className="glass-input w-full p-2 rounded-lg"
                         >
                             <option value="">Không chọn (Chung)</option>
-                            {projects.map(p => (
+                            {accessibleProjects.map(p => (
                                 <option key={p.id} value={p.id}>{p.name}</option>
                             ))}
                         </select>
+                        {userRole === "STAFF" && accessibleProjects.length === 0 && (
+                            <p className="text-xs text-yellow-400 mt-1">Bạn chưa được thêm vào dự án nào</p>
+                        )}
                     </div>
                     <div>
                         <label className="block text-sm font-medium text-[var(--muted)] mb-1">Tài khoản nhận *</label>
@@ -239,7 +274,7 @@ export default function IncomePage() {
                             onChange={e => {
                                 const newAccId = e.target.value;
                                 setAccountId(newAccId);
-                                const acc = accounts.find(a => a.id === newAccId);
+                                const acc = accessibleAccounts.find(a => a.id === newAccId);
                                 if (acc?.projectId) {
                                     setProjectId(acc.projectId);
                                 }
@@ -248,11 +283,11 @@ export default function IncomePage() {
                             required
                         >
                             <option value="">Chọn tài khoản</option>
-                            {accounts
+                            {accessibleAccounts
                                 .filter(a => !projectId || !a.projectId || a.projectId === projectId)
                                 .map(a => (
                                     <option key={a.id} value={a.id}>
-                                        {a.name} ({a.currency}) {a.projectId ? `[${projects.find(p => p.id === a.projectId)?.name}]` : ""}
+                                        {a.name} ({a.currency}) {a.projectId ? `[${accessibleProjects.find(p => p.id === a.projectId)?.name}]` : ""}
                                     </option>
                                 ))}
                         </select>

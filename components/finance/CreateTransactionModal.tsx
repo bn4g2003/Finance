@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createTransaction, getAccounts, updateAccountBalance, getProjects } from "@/lib/finance";
 import { Account, Currency, TransactionType, Project, Fund } from "@/types/finance";
-import { getCategoriesForRole, Role } from "@/lib/permissions";
+import { getCategoriesForRole, Role, getAccessibleProjects, getAccessibleAccounts } from "@/lib/permissions";
 import { uploadImage } from "@/lib/upload";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -12,7 +12,7 @@ interface CreateTransactionModalProps {
     isOpen: boolean;
     onClose: () => void;
     onSuccess: () => void;
-    currentUser?: { id: string; name: string; role: Role };
+    currentUser?: { id: string; name: string; role: Role; uid?: string; projectIds?: string[] };
 }
 
 const INCOME_CATEGORIES = ["COD VET", "COD JNT", "Khách CK", "Khác"];
@@ -49,6 +49,19 @@ export default function CreateTransactionModal({ isOpen, onClose, onSuccess, cur
     const [projects, setProjects] = useState<Project[]>([]);
     const [funds, setFunds] = useState<Fund[]>([]);
 
+    // Filter projects and accounts based on user role
+    const accessibleProjects = useMemo(() => {
+        return getAccessibleProjects(currentUser, projects);
+    }, [currentUser, projects]);
+
+    const accessibleProjectIds = useMemo(() => {
+        return accessibleProjects.map(p => p.id);
+    }, [accessibleProjects]);
+
+    const accessibleAccounts = useMemo(() => {
+        return getAccessibleAccounts(currentUser, accounts, accessibleProjectIds);
+    }, [currentUser, accounts, accessibleProjectIds]);
+
     useEffect(() => {
         if (isOpen) {
             const fetchData = async () => {
@@ -65,7 +78,6 @@ export default function CreateTransactionModal({ isOpen, onClose, onSuccess, cur
                     setFunds(fundsSnapshot.docs.map(d => ({ id: d.id, ...d.data() } as Fund)));
                 } catch (error) {
                     console.error("Failed to load data for Transaction Modal:", error);
-                    // Optionally set a specialized error state here if needed
                 }
             };
             fetchData();
@@ -211,15 +223,30 @@ export default function CreateTransactionModal({ isOpen, onClose, onSuccess, cur
                             <label className="block text-sm font-medium text-[var(--muted)] mb-1">Account</label>
                             <select
                                 value={accountId}
-                                onChange={(e) => setAccountId(e.target.value)}
+                                onChange={(e) => {
+                                    const newAccId = e.target.value;
+                                    setAccountId(newAccId);
+                                    // Auto-set project from account
+                                    const acc = accessibleAccounts.find(a => a.id === newAccId);
+                                    if (acc?.projectId) {
+                                        setProjectId(acc.projectId);
+                                    }
+                                }}
                                 className="glass-input w-full p-2 rounded-lg"
                                 required
                             >
                                 <option value="">Select Account</option>
-                                {accounts.map(acc => (
-                                    <option key={acc.id} value={acc.id}>{acc.name} ({acc.currency})</option>
-                                ))}
+                                {accessibleAccounts
+                                    .filter(a => !projectId || !a.projectId || a.projectId === projectId)
+                                    .map(acc => (
+                                        <option key={acc.id} value={acc.id}>
+                                            {acc.name} ({acc.currency}) {acc.projectId ? `[${accessibleProjects.find(p => p.id === acc.projectId)?.name}]` : ""}
+                                        </option>
+                                    ))}
                             </select>
+                            {currentUser?.role === "STAFF" && accessibleAccounts.length === 0 && (
+                                <p className="text-xs text-yellow-400 mt-1">Bạn chưa được thêm vào dự án nào</p>
+                            )}
                         </div>
                         <div>
                             <label className="block text-sm font-medium text-[var(--muted)] mb-1">Category</label>
@@ -241,14 +268,24 @@ export default function CreateTransactionModal({ isOpen, onClose, onSuccess, cur
                             <label className="block text-sm font-medium text-[var(--muted)] mb-1">Project (Optional)</label>
                             <select
                                 value={projectId}
-                                onChange={(e) => setProjectId(e.target.value)}
+                                onChange={(e) => {
+                                    setProjectId(e.target.value);
+                                    // Reset account if it doesn't match new project
+                                    const currentAcc = accessibleAccounts.find(a => a.id === accountId);
+                                    if (currentAcc?.projectId && currentAcc.projectId !== e.target.value) {
+                                        setAccountId("");
+                                    }
+                                }}
                                 className="glass-input w-full p-2 rounded-lg"
                             >
                                 <option value="">Select Project</option>
-                                {projects.map(p => (
+                                {accessibleProjects.map(p => (
                                     <option key={p.id} value={p.id}>{p.name}</option>
                                 ))}
                             </select>
+                            {currentUser?.role === "STAFF" && accessibleProjects.length === 0 && (
+                                <p className="text-xs text-yellow-400 mt-1">Bạn chưa được thêm vào dự án nào</p>
+                            )}
                         </div>
 
                         {type === "OUT" ? (

@@ -8,9 +8,12 @@ import {
     canAccessUsers,
     canViewAccounts,
     canManageFixedCosts,
-    canManageMetadata,
+    canManageProjects,
+    canManageFunds,
+    canManageRevenue,
     canViewReports,
     canViewLogs,
+    canTransferMoney,
     getUserRole,
     Role
 } from "@/lib/permissions";
@@ -31,7 +34,8 @@ import {
     Menu,
     X,
     ChevronDown,
-    ChevronRight
+    ChevronRight,
+    UserCircle
 } from "lucide-react";
 
 export default function FinanceLayout({
@@ -103,7 +107,7 @@ export default function FinanceLayout({
             items: [
                 { name: "Thu tiền", href: "/finance/income", icon: <ArrowDownToLine size={18} /> },
                 { name: "Chi tiền", href: "/finance/expense", icon: <ArrowUpFromLine size={18} /> },
-                { name: "Chuyển tiền", href: "/finance/transfer", icon: <ArrowRightLeft size={18} /> },
+                ...(canTransferMoney(userRole) ? [{ name: "Chuyển tiền", href: "/finance/transfer", icon: <ArrowRightLeft size={18} /> }] : []),
                 ...(canAccessApprovals(userRole) ? [{ name: "Phê duyệt", href: "/finance/approvals", icon: <CheckSquare size={18} /> }] : []),
                 { name: "Giao dịch", href: "/finance/transactions", icon: <ArrowRightLeft size={18} /> },
             ]
@@ -112,11 +116,9 @@ export default function FinanceLayout({
             title: "Quản lý",
             items: [
                 ...(canViewAccounts(userRole) ? [{ name: "Tài khoản", href: "/finance/accounts", icon: <CreditCard size={18} /> }] : []),
-                ...(canManageMetadata(userRole) ? [
-                    { name: "Dự án", href: "/finance/projects", icon: <FolderOpen size={18} /> },
-                    { name: "Quỹ/Nhóm", href: "/finance/funds", icon: <PiggyBank size={18} /> },
-                    { name: "Doanh thu", href: "/finance/revenue", icon: <TrendingUp size={18} /> }
-                ] : []),
+                ...(canManageProjects(userRole) ? [{ name: "Dự án", href: "/finance/projects", icon: <FolderOpen size={18} /> }] : []),
+                ...(canManageFunds(userRole) ? [{ name: "Quỹ/Nhóm", href: "/finance/funds", icon: <PiggyBank size={18} /> }] : []),
+                ...(canManageRevenue(userRole) ? [{ name: "Doanh thu", href: "/finance/revenue", icon: <TrendingUp size={18} /> }] : []),
                 ...(canManageFixedCosts(userRole) ? [{ name: "Chi phí cố định", href: "/finance/fixed-costs", icon: <Pin size={18} /> }] : []),
             ]
         },
@@ -126,6 +128,7 @@ export default function FinanceLayout({
                 ...(canViewReports(userRole) ? [{ name: "Báo cáo", href: "/finance/reports", icon: <FileBarChart size={18} /> }] : []),
                 ...(canAccessUsers(userRole) ? [{ name: "Người dùng", href: "/finance/users", icon: <Users size={18} /> }] : []),
                 ...(canViewLogs(userRole) ? [{ name: "Nhật ký", href: "/finance/logs", icon: <ScrollText size={18} /> }] : []),
+                { name: "Tài khoản của tôi", href: "/finance/profile", icon: <UserCircle size={18} /> },
             ]
         }
     ];

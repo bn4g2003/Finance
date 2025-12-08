@@ -1,16 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { createTransaction, getAccounts, updateAccountBalance } from "@/lib/finance";
-import { Account, Currency } from "@/types/finance";
-import { getUserRole, Role } from "@/lib/permissions";
-import { ArrowRightLeft } from "lucide-react";
+import { Account } from "@/types/finance";
+import { getUserRole, canTransferMoney, Role } from "@/lib/permissions";
+import { ArrowRightLeft, ShieldX } from "lucide-react";
 
 export default function TransferPage() {
+    const router = useRouter();
     const [accounts, setAccounts] = useState<Account[]>([]);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [currentUser, setCurrentUser] = useState<any>(null);
+    const [userRole, setUserRole] = useState<Role>("STAFF");
 
     // Form
     const [fromAccount, setFromAccount] = useState("");
@@ -19,8 +22,12 @@ export default function TransferPage() {
     const [description, setDescription] = useState("");
 
     useEffect(() => {
-        const u = localStorage.getItem("user");
-        if (u) setCurrentUser(JSON.parse(u));
+        const u = localStorage.getItem("user") || sessionStorage.getItem("user");
+        if (u) {
+            const parsed = JSON.parse(u);
+            setCurrentUser(parsed);
+            setUserRole(getUserRole(parsed));
+        }
 
         getAccounts().then(accs => {
             setAccounts(accs);
@@ -125,6 +132,23 @@ export default function TransferPage() {
     };
 
     if (loading) return <div className="p-8 text-[var(--muted)]">Loading...</div>;
+
+    // Check permission
+    if (!canTransferMoney(userRole)) {
+        return (
+            <div className="flex flex-col items-center justify-center min-h-[50vh] text-center">
+                <ShieldX size={64} className="text-red-400 mb-4" />
+                <h1 className="text-2xl font-bold text-white mb-2">Không có quyền truy cập</h1>
+                <p className="text-[var(--muted)] mb-4">Bạn không có quyền thực hiện chuyển tiền nội bộ.</p>
+                <button
+                    onClick={() => router.push("/finance")}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg text-sm"
+                >
+                    Quay về Dashboard
+                </button>
+            </div>
+        );
+    }
 
     const sourceCurrency = accounts.find(a => a.id === fromAccount)?.currency;
 
