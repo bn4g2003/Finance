@@ -187,7 +187,7 @@ export default function FixedCostsPage() {
                         <tbody className="divide-y divide-white/5">
                             {costs.map((cost) => (
                                 <tr key={cost.id} className="hover:bg-white/5 transition-colors">
-
+                                    {/* Tên khoản chi */}
                                     <td className="p-4">
                                         <input
                                             value={cost.name}
@@ -195,6 +195,7 @@ export default function FixedCostsPage() {
                                             className="bg-transparent text-white w-full focus:outline-none focus:border-b border-blue-500"
                                         />
                                     </td>
+                                    {/* Số tiền */}
                                     <td className="p-4">
                                         <div className="flex items-center gap-2">
                                             <input
@@ -206,27 +207,40 @@ export default function FixedCostsPage() {
                                             <select
                                                 value={cost.currency}
                                                 onChange={(e) => handleUpdate(cost.id, { currency: e.target.value as Currency })}
-                                                className="bg-transparent text-[var(--muted)] text-xs focus:outline-none"
+                                                className="bg-[#1a1a1a] text-[var(--muted)] text-xs focus:outline-none border border-white/10 rounded px-1 py-0.5"
                                             >
-                                                <option value="USD">USD</option>
-                                                <option value="VND">VND</option>
-                                                <option value="KHR">KHR</option>
+                                                <option value="USD" className="bg-[#1a1a1a] text-white">USD</option>
+                                                <option value="VND" className="bg-[#1a1a1a] text-white">VND</option>
+                                                <option value="KHR" className="bg-[#1a1a1a] text-white">KHR</option>
                                             </select>
                                         </div>
                                     </td>
-
+                                    {/* Chu kỳ */}
+                                    <td className="p-4">
+                                        <select
+                                            value={cost.cycle}
+                                            onChange={(e) => handleUpdate(cost.id, { cycle: e.target.value as FixedCost["cycle"] })}
+                                            className="bg-[#1a1a1a] text-white text-xs px-2 py-1 rounded focus:outline-none border border-white/10"
+                                        >
+                                            <option value="MONTHLY" className="bg-[#1a1a1a] text-white">Hàng tháng</option>
+                                            <option value="QUARTERLY" className="bg-[#1a1a1a] text-white">Hàng quý</option>
+                                            <option value="YEARLY" className="bg-[#1a1a1a] text-white">Hàng năm</option>
+                                        </select>
+                                    </td>
+                                    {/* Tài khoản trả */}
                                     <td className="p-4">
                                         <select
                                             value={cost.accountId || ""}
                                             onChange={(e) => handleUpdate(cost.id, { accountId: e.target.value })}
-                                            className="bg-white/5 text-white text-xs px-2 py-1 rounded focus:outline-none max-w-[150px]"
+                                            className="bg-[#1a1a1a] text-white text-xs px-2 py-1 rounded focus:outline-none border border-white/10 max-w-[150px]"
                                         >
-                                            <option value="">Chưa gán</option>
+                                            <option value="" className="bg-[#1a1a1a] text-white">Chưa gán</option>
                                             {accounts.map(acc => (
-                                                <option key={acc.id} value={acc.id}>{acc.name} ({acc.currency})</option>
+                                                <option key={acc.id} value={acc.id} className="bg-[#1a1a1a] text-white">{acc.name} ({acc.currency})</option>
                                             ))}
                                         </select>
                                     </td>
+                                    {/* Trạng thái */}
                                     <td className="p-4 text-center">
                                         <button
                                             onClick={() => handleUpdate(cost.id, { status: cost.status === "ON" ? "OFF" : "ON" })}
@@ -237,6 +251,7 @@ export default function FixedCostsPage() {
                                             />
                                         </button>
                                     </td>
+                                    {/* Hành động */}
                                     <td className="p-4">
                                         <button
                                             onClick={() => handleDelete(cost.id)}
@@ -245,11 +260,10 @@ export default function FixedCostsPage() {
                                             Xóa
                                         </button>
                                     </td>
-
                                 </tr>
                             ))}
                             {costs.length === 0 && (
-                                <tr><td colSpan={5} className="p-8 text-center text-[var(--muted)]">Chưa có chi phí cố định nào</td></tr>
+                                <tr><td colSpan={6} className="p-8 text-center text-[var(--muted)]">Chưa có chi phí cố định nào</td></tr>
                             )}
                         </tbody>
                     </table>
@@ -275,20 +289,20 @@ export default function FixedCostsPage() {
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-[var(--muted)] mb-1">Tiền tệ</label>
-                                        <select value={currency} onChange={e => setCurrency(e.target.value as Currency)} className="glass-input w-full p-2 rounded-lg">
-                                            <option value="USD">USD</option>
-                                            <option value="VND">VND</option>
-                                            <option value="KHR">KHR</option>
+                                        <select value={currency} onChange={e => setCurrency(e.target.value as Currency)} className="glass-input w-full p-2 rounded-lg bg-[#1a1a1a] text-white border border-white/10">
+                                            <option value="USD" className="bg-[#1a1a1a] text-white">USD</option>
+                                            <option value="VND" className="bg-[#1a1a1a] text-white">VND</option>
+                                            <option value="KHR" className="bg-[#1a1a1a] text-white">KHR</option>
                                         </select>
                                     </div>
                                 </div>
 
                                 <div>
                                     <label className="block text-sm font-medium text-[var(--muted)] mb-1">Chu kỳ lặp lại</label>
-                                    <select value={cycle} onChange={e => setCycle(e.target.value as any)} className="glass-input w-full p-2 rounded-lg">
-                                        <option value="MONTHLY">Hàng tháng</option>
-                                        <option value="QUARTERLY">Hàng quý</option>
-                                        <option value="YEARLY">Hàng năm</option>
+                                    <select value={cycle} onChange={e => setCycle(e.target.value as any)} className="glass-input w-full p-2 rounded-lg bg-[#1a1a1a] text-white border border-white/10">
+                                        <option value="MONTHLY" className="bg-[#1a1a1a] text-white">Hàng tháng</option>
+                                        <option value="QUARTERLY" className="bg-[#1a1a1a] text-white">Hàng quý</option>
+                                        <option value="YEARLY" className="bg-[#1a1a1a] text-white">Hàng năm</option>
                                     </select>
                                 </div>
 
@@ -297,11 +311,11 @@ export default function FixedCostsPage() {
                                     <select
                                         value={selectedAccountId}
                                         onChange={e => setSelectedAccountId(e.target.value)}
-                                        className="glass-input w-full p-2 rounded-lg"
+                                        className="glass-input w-full p-2 rounded-lg bg-[#1a1a1a] text-white border border-white/10"
                                     >
-                                        <option value="">Chọn tài khoản (Tùy chọn)</option>
+                                        <option value="" className="bg-[#1a1a1a] text-white">Chọn tài khoản (Tùy chọn)</option>
                                         {accounts.map(acc => (
-                                            <option key={acc.id} value={acc.id}>{acc.name} ({acc.currency})</option>
+                                            <option key={acc.id} value={acc.id} className="bg-[#1a1a1a] text-white">{acc.name} ({acc.currency})</option>
                                         ))}
                                     </select>
                                 </div>
