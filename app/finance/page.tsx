@@ -448,31 +448,67 @@ export default function DashboardPage() {
                 </Link>
             </div>
 
-            {/* Account Cards */}
-            <div className="glass-card p-6 rounded-xl border border-white/5">
-                <h3 className="text-lg font-bold mb-4">Tài khoản</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Account Cards - Compact */}
+            <div className="glass-card p-4 rounded-xl border border-white/5">
+                <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-bold">Tài khoản</h3>
+                    <Link href="/finance/accounts" className="text-xs text-[var(--muted)] hover:text-white">Quản lý →</Link>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                     {accounts.map(acc => {
-                        const balanceUSD = convertCurrency(acc.balance, acc.currency, "USD", rates);
+                        const sameCurrencyAccounts = accounts.filter(a => a.currency === acc.currency);
+                        const maxBalance = Math.max(...sameCurrencyAccounts.map(a => a.balance), acc.balance * 1.5);
+                        const accountTxs = transactions.filter(tx => tx.accountId === acc.id && tx.status === "APPROVED");
+                        const now = new Date();
+                        let periodIn = 0, periodOut = 0, lastMonthBalance = acc.openingBalance || 0;
+
+                        accountTxs.forEach(tx => {
+                            const d = new Date(tx.date);
+                            const isThisMonth = d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+                            if (isThisMonth) {
+                                if (tx.type === "IN") periodIn += tx.amount;
+                                else periodOut += tx.amount;
+                            }
+                            if (d < new Date(now.getFullYear(), now.getMonth(), 1)) {
+                                if (tx.type === "IN") lastMonthBalance += tx.amount;
+                                else lastMonthBalance -= tx.amount;
+                            }
+                        });
+
+                        const netChange = periodIn - periodOut;
+                        const changePercent = lastMonthBalance > 0 ? ((acc.balance - lastMonthBalance) / lastMonthBalance * 100).toFixed(1) : "0.0";
+                        const trend = netChange >= 0 ? "up" : "down";
+                        const progressPercent = maxBalance > 0 ? Math.min((acc.balance / maxBalance) * 100, 100) : 0;
+                        const progressColor = acc.currency === "USD" ? "bg-blue-500" : acc.currency === "VND" ? "bg-rose-500" : "bg-emerald-500";
+
                         return (
-                            <div key={acc.id} className="bg-white/5 rounded-xl p-4 border border-white/10 hover:border-white/20 transition-all">
-                                <div className="flex items-center justify-between mb-2">
-                                    <span className="text-sm text-[var(--muted)]">{acc.name}</span>
-                                    <span className="text-xs px-2 py-1 rounded bg-blue-500/20 text-blue-400">{acc.type}</span>
+                            <div key={acc.id} className="relative bg-white/5 rounded-lg p-3 border border-white/10 hover:border-white/20 transition-all">
+                                {acc.isLocked && (
+                                    <svg className="absolute top-1.5 right-1.5 w-3 h-3 text-yellow-500" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
+                                    </svg>
+                                )}
+                                <div className="text-[10px] text-[var(--muted)] truncate mb-1">{acc.name}</div>
+                                <div className="text-base font-bold text-white leading-tight">
+                                    {acc.balance.toLocaleString()} <span className="text-[10px] text-[var(--muted)]">{acc.currency}</span>
                                 </div>
-                                <div className="text-2xl font-bold text-white mb-1">
-                                    {acc.balance.toLocaleString()} <span className="text-sm text-[var(--muted)]">{acc.currency}</span>
+                                {/* Progress Bar */}
+                                <div className="h-1 bg-white/10 rounded-full overflow-hidden my-2">
+                                    <div className={`h-full ${progressColor} transition-all`} style={{ width: `${progressPercent}%` }} />
                                 </div>
-                                <div className="text-xs text-[var(--muted)]">
-                                    ≈ {formatCurrency(balanceUSD)}
+                                {/* Change + Mini Stats */}
+                                <div className="flex items-center justify-between text-[10px]">
+                                    <span className={trend === "up" ? "text-green-400" : "text-red-400"}>
+                                        {trend === "up" ? "↑" : "↓"} {changePercent}%
+                                    </span>
+                                    <span className="text-green-400">+{(periodIn/1000).toFixed(0)}k</span>
+                                    <span className="text-red-400">-{(periodOut/1000).toFixed(0)}k</span>
                                 </div>
                             </div>
                         );
                     })}
                     {accounts.length === 0 && (
-                        <div className="col-span-full text-center text-[var(--muted)] py-4">
-                            Chưa có tài khoản. Vui lòng tạo tài khoản.
-                        </div>
+                        <div className="col-span-full text-center text-[var(--muted)] py-2 text-xs">Chưa có tài khoản</div>
                     )}
                 </div>
             </div>
