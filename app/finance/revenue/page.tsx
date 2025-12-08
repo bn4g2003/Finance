@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getRevenues, createRevenue } from "@/lib/finance";
 import { MonthlyRevenue, Currency } from "@/types/finance";
-import { canManageMetadata, getUserRole, Role } from "@/lib/permissions";
+import { canManageRevenue, getUserRole, Role } from "@/lib/permissions";
 
 export default function RevenuePage() {
     // State
@@ -63,7 +63,7 @@ export default function RevenuePage() {
         }
     };
 
-    if (!canManageMetadata(userRole)) {
+    if (!canManageRevenue(userRole)) {
         return <div className="p-8 text-[var(--muted)]">You do not have permission to view this page.</div>;
     }
 
